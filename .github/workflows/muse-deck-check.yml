@@ -1,0 +1,57 @@
+name: Check Bang Mus Deck source
+
+# Verification gate for the edited Bang Mus Deck source, mirroring the
+# test job of upstream muse-deck's own ci.yml: typecheck, frontend
+# build, node regression tests, cargo fmt, clippy -D warnings, and
+# cargo test. Manual dispatch only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out Bang Mus Deck source
+        uses: actions/checkout@v4
+        with:
+          repository: esenamgalaxy1-lang/bang-mus-deck
+          ref: main
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev patchelf
+
+      - name: Set up Rust (rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+      - name: Node regression tests
+        run: for f in tests/*.test.mjs; do echo "== $f"; node "$f"; done
+
+      - run: node scripts/fetch-wireproxy.mjs
+      - run: node scripts/fetch-xray.mjs
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path src-tauri/Cargo.toml

@@ -49,7 +49,9 @@ jobs:
           MUSEDECK_KEYSTORE_PASSWORD: ${{ secrets.BMD_KEYSTORE_PASSWORD }}
           MUSEDECK_KEY_ALIAS: ${{ secrets.BMD_KEY_ALIAS }}
           MUSEDECK_KEY_PASSWORD: ${{ secrets.BMD_KEY_PASSWORD }}
-        run: ./gradlew testDebugUnitTest lintRelease assembleRelease --stacktrace
+        run: |
+          chmod +x ./gradlew
+          ./gradlew testDebugUnitTest lintRelease assembleRelease --stacktrace
       - name: Rename + verify APK
         run: |
           APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -1)

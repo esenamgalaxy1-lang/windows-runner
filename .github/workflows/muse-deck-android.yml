@@ -1,0 +1,68 @@
+# Build Bang Mus Deck (Android APK) — workflow_dispatch only.
+# Source: esenamgalaxy1-lang/bang-mus-deck (main). The release
+# keystore is OUR OWN (Bang Mus Deck), kept only as repo secrets;
+# its signature differs from upstream's, so this APK installs fresh,
+# not as an update over the upstream APK.
+name: Build Bang Mus Deck (Android)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Bang Mus Deck source
+        uses: actions/checkout@v4
+        with:
+          repository: esenamgalaxy1-lang/bang-mus-deck
+          ref: main
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Decode release keystore from secret
+        env:
+          BMD_KEYSTORE_B64: ${{ secrets.BMD_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$BMD_KEYSTORE_B64" ]; then
+            echo "Secret BMD_KEYSTORE_B64 is empty; refusing to build an unsigned release APK."
+            exit 1
+          fi
+          echo "$BMD_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/bangmus-release.p12"
+      - name: Unit tests + lint + build signed release APK
+        working-directory: android
+        env:
+          MUSEDECK_REQUIRE_RELEASE_SIGNING: "1"
+          MUSEDECK_KEYSTORE_PATH: ${{ runner.temp }}/bangmus-release.p12
+          MUSEDECK_KEYSTORE_TYPE: PKCS12
+          MUSEDECK_KEYSTORE_PASSWORD: ${{ secrets.BMD_KEYSTORE_PASSWORD }}
+          MUSEDECK_KEY_ALIAS: ${{ secrets.BMD_KEY_ALIAS }}
+          MUSEDECK_KEY_PASSWORD: ${{ secrets.BMD_KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest lintRelease assembleRelease --stacktrace
+      - name: Rename + verify APK
+        run: |
+          APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -1)
+          mkdir -p release-assets
+          cp "$APK" "release-assets/BangMusDeck-0.5.0-android.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "release-assets/BangMusDeck-0.5.0-android.apk" | head -5
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "release-assets/BangMusDeck-0.5.0-android.apk" \
+            | grep -q "versionName='0.5.0'" || { echo "APK versionName is not 0.5.0"; exit 1; }
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "release-assets/BangMusDeck-0.5.0-android.apk"
+          ls -la release-assets
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bang-mus-deck-android
+          path: release-assets/BangMusDeck-0.5.0-android.apk
+          if-no-files-found: error
